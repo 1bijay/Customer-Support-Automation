@@ -1,0 +1,64 @@
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.x-small {
+    font-size: 0.78rem;
+}
+
+.chat-card {
+    height: calc(100vh - 140px);
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+}
+
+.chat-messages {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.25rem;
+    background-color: #f8fafc;
+}
+
+.message-row {
+    display: flex;
+    width: 100%;
+}
+
+.message-row.user {
+    justify-content: flex-end;
+}
+
+.message-row.assistant {
+    justify-content: flex-start;
+}
+
+.message-bubble {
+    max-width: 78%;
+    padding: 0.75rem 1rem;
+    border-radius: 1rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.45;
+}
+
+.message-row.user .message-bubble {
+    background-color: #0d6efd;
+    color: #ffffff;
+    border-bottom-right-radius: 0.25rem;
+}
+
+.message-row.assistant .message-bubble {
+    background-color: #ffffff;
+    color: #1e293b;
+    border: 1px solid #e2e8f0;
+    border-bottom-left-radius: 0.25rem;
+}
+
+.quick-prompt-btn:hover {
+    background-color: #eef4ff !important;
+    border-color: #b6d4fe !important;
+}

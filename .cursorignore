@@ -1,0 +1,8 @@
+﻿# Keep the agent index on project source, not the virtualenv or local stores.
+myworld/
+.pytest_cache/
+__pycache__/
+rag/qdrant_storage/
+memory/*.db
+.env
+*.pyc

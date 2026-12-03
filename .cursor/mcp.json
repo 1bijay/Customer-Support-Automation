@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "shopease-support": {
+      "command": "myworld/Scripts/python.exe",
+      "args": ["-m", "mcp_server"],
+      "env": {
+        "MCP_CUSTOMER_ID": "2"
+      }
+    }
+  }
+}
