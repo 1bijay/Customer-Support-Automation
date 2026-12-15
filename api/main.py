@@ -1,16 +1,24 @@
+import json
+import re
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import HumanMessage
 from qdrant_client.http.exceptions import ResponseHandlingException
 from redis.exceptions import RedisError
 
+from api.routes.customer import router as customer_router
 from api.routes.documents import router as documents_router
-from api.schemas.chat import ChatRequest, ChatResponse
+from api.schemas.chat import ChatRequest, ChatResponse, EscalateRequest
+from app.engine.fastpath import match_fastpath
+from app.engine.language import detect_language
 from config import settings
+from database.mysql import get_connection
 from graph.workflow import app as support_app
+from guardrails.audit import get_audit_events, record_audit_event
 from guardrails.input_guard import screen_input
 from guardrails.output_guard import redact_sensitive, screen_output
 from guardrails.rate_limit import allow_session
@@ -38,8 +46,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Register document endpoints (authentication disabled for now).
+# Register document and customer endpoints (authentication disabled for now).
 app.include_router(documents_router)
+app.include_router(customer_router)
 
 if settings.FRONTEND_DIR.exists():
     app.mount(
@@ -64,6 +73,7 @@ def health_check():
 @app.post("/api/v1/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     """Process a chat request."""
+    start_time = time.perf_counter()
 
     session_id = request.session_id.strip()
     message = request.message.strip()
@@ -79,12 +89,26 @@ def chat(request: ChatRequest):
 
     decision = screen_input(message, customer_id=user_id)
     if not decision.allowed:
+        record_audit_event(
+            "input_blocked",
+            decision.category,
+            decision.message,
+            session_id=session_id,
+            customer_id=user_id,
+        )
         return ChatResponse(
             session_id=session_id,
             response=decision.message,
         )
 
     if not allow_session(scoped_session_id):
+        record_audit_event(
+            "rate_limit",
+            "rate_limit",
+            "Session rate limit exceeded",
+            session_id=session_id,
+            customer_id=user_id,
+        )
         return ChatResponse(
             session_id=session_id,
             response=(
@@ -93,6 +117,26 @@ def chat(request: ChatRequest):
         )
 
     message = redact_sensitive(message)
+
+    lang_result = detect_language(message)
+    fp = match_fastpath(message, lang_result=lang_result)
+    if fp.matched:
+        elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+        return ChatResponse(
+            session_id=session_id,
+            response=fp.reply,
+            detected_language=fp.detected_language,
+            intent=fp.intent,
+            fast_path=True,
+            processing_time_ms=elapsed_ms,
+        )
+
+    lang = (request.language or "en").strip().lower()
+    workflow_message = (
+        message
+        if lang == "en"
+        else f"[Respond in language: {lang}] {message}"
+    )
 
     try:
         # 1. Load conversation history from Redis.
@@ -105,7 +149,7 @@ def chat(request: ChatRequest):
         )
 
         # 3. Add the current message to the conversation.
-        history.append(HumanMessage(content=message))
+        history.append(HumanMessage(content=workflow_message))
 
         # 4. Run the existing LangGraph workflow.
         result = support_app.invoke(
@@ -131,6 +175,7 @@ def chat(request: ChatRequest):
             response_text = str(response_text)
 
         response_text = screen_output(response_text)
+        sources = _extract_sources(messages)
 
         # 6. Save the assistant response in Redis.
         save_assistant_message(
@@ -138,9 +183,15 @@ def chat(request: ChatRequest):
             content=response_text,
         )
 
+        elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
         return ChatResponse(
             session_id=session_id,
             response=response_text,
+            sources=sources,
+            detected_language=lang_result.language,
+            intent=fp.intent,
+            fast_path=False,
+            processing_time_ms=elapsed_ms,
         )
 
     except HTTPException:
@@ -176,3 +227,76 @@ def chat(request: ChatRequest):
             status_code=500,
             detail="The support request could not be processed.",
         ) from exc
+
+
+_SOURCE_PATTERN = re.compile(r"\[source:\s*([^\]]+)\]", re.IGNORECASE)
+
+
+def _extract_sources(messages: list) -> list[str]:
+    """Extract unique RAG document source names from workflow messages."""
+    found: list[str] = []
+    for msg in messages:
+        content = getattr(msg, "content", "")
+        if not isinstance(content, str):
+            continue
+        for match in _SOURCE_PATTERN.findall(content):
+            name = match.strip()
+            if name and name not in found:
+                found.append(name)
+    return found
+
+
+@app.post("/api/v1/chat/stream")
+def chat_stream(request: ChatRequest):
+    """Stream a chat response as Server-Sent Events (SSE)."""
+    result = chat(request)
+
+    def _event_generator():
+        words = result.response.split(" ")
+        for idx, word in enumerate(words):
+            chunk = word if idx == 0 else f" {word}"
+            yield f"data: {json.dumps({'chunk': chunk})}\n\n"
+        yield (
+            f"data: {json.dumps({'done': True, 'sources': result.sources})}\n\n"
+        )
+
+    return StreamingResponse(_event_generator(), media_type="text/event-stream")
+
+
+@app.post("/api/v1/chat/escalate")
+def escalate_to_human(request: EscalateRequest):
+    """Escalate the current chat session to a human agent by creating a high-priority ticket."""
+    if not allow_session(f"escalate:{request.customer_id}"):
+        raise HTTPException(status_code=429, detail="Too many escalation requests. Please wait a minute.")
+
+    reason = redact_sensitive(request.reason.strip())
+    summary = f"[Human Escalation - Session {request.session_id[:8]}] {reason}"
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO support_tickets (customer_id, issue_summary, priority, status) "
+            "VALUES (%s, %s, %s, %s)",
+            (request.customer_id, summary[:255], "high", "open"),
+        )
+        conn.commit()
+        ticket_id = cursor.lastrowid
+        cursor.close()
+        conn.close()
+        return {
+            "status": "escalated",
+            "ticket_id": ticket_id,
+            "message": f"Escalated to a human agent (Ticket #{ticket_id}).",
+        }
+    except Exception as exc:
+        print(f"Escalation error: {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not escalate to human agent.",
+        ) from exc
+
+
+@app.get("/api/v1/guardrails/audit")
+def guardrails_audit(limit: int = 50):
+    """Return recent guardrail block and rate-limit audit events."""
+    return {"events": get_audit_events(limit=limit)}

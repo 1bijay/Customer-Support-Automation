@@ -1,5 +1,33 @@
 body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+main {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+#chat-pane {
+    height: 100%;
+}
+
+#chat-pane > .row {
+    height: 100%;
+}
+
+#chat-pane .col-lg-3 {
+    height: 100%;
+    overflow-y: auto;
+}
+
+#chat-pane .col-lg-9 {
+    height: 100%;
+    min-height: 0;
 }
 
 .x-small {
@@ -7,8 +35,8 @@ body {
 }
 
 .chat-card {
-    height: calc(100vh - 140px);
-    min-height: 520px;
+    height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
 }
@@ -58,7 +86,68 @@ body {
     border-bottom-left-radius: 0.25rem;
 }
 
+.message-row {
+    animation: message-in 0.18s ease-out;
+}
+
+@keyframes message-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.suggestion-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    min-height: 0;
+}
+
+.suggestion-chip {
+    border: 1px solid #cfe2ff;
+    background: #f8fbff;
+    color: #0d6efd;
+    border-radius: 999px;
+    padding: 0.28rem 0.75rem;
+    font-size: 0.82rem;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.suggestion-chip:hover,
+.suggestion-chip:focus-visible {
+    background: #0d6efd;
+    color: #fff;
+}
+
 .quick-prompt-btn:hover {
-    background-color: #eef4ff !important;
-    border-color: #b6d4fe !important;
+    border-color: #0d6efd !important;
+    background: #f8fbff !important;
+}
+
+.clickable-row {
+    cursor: pointer;
+}
+
+.clickable-row:hover {
+    background: #f8fbff;
+}
+
+.doc-name-btn {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: inherit;
+    font-weight: 500;
+    text-align: left;
+}
+
+.doc-name-btn:hover {
+    color: #0d6efd;
+    text-decoration: underline;
 }

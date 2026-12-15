@@ -12,6 +12,8 @@
     const chatForm = document.getElementById("chatForm");
     const chatInput = document.getElementById("chatInput");
     const sendChatBtn = document.getElementById("sendChatBtn");
+    const suggestionRow = document.getElementById("suggestionRow");
+    const languageSelect = document.getElementById("languageSelect");
     const newConversationBtn = document.getElementById("newConversationBtn");
     const clearChatBtn = document.getElementById("clearChatBtn");
     const quickPromptBtns = document.querySelectorAll(".quick-prompt-btn");
@@ -110,6 +112,73 @@
             emptyChatState.classList.remove("d-none");
             chatMessages.appendChild(emptyChatState);
         }
+        renderSuggestions("");
+    }
+
+    const PLACEHOLDERS = {
+        en: "Ask a question or describe your issue...",
+        es: "Escribe tu pregunta...",
+        hi: "अपना सवाल लिखें...",
+        fr: "Posez votre question...",
+    };
+
+    function updateComposer() {
+        const hasText = chatInput.value.trim().length > 0;
+        sendChatBtn.disabled = state.isSending || !hasText;
+        chatInput.disabled = state.isSending;
+        if (languageSelect) {
+            chatInput.placeholder = PLACEHOLDERS[languageSelect.value] || PLACEHOLDERS.en;
+        }
+    }
+
+    function suggestionsFor(text) {
+        const lower = (text || "").toLowerCase();
+        if (lower.includes("refund")) {
+            return [
+                "What is the refund window?",
+                "Help me create a support ticket about my refund.",
+            ];
+        }
+        if (lower.includes("order") || lower.includes("ord")) {
+            return [
+                "Is this order eligible for a refund?",
+                "Help me create a support ticket for this order.",
+            ];
+        }
+        if (lower.includes("ticket")) {
+            return [
+                "Where is my order ORD1001?",
+                "What is the refund policy?",
+            ];
+        }
+        return [
+            "Where is my order ORD1001?",
+            "What is the refund policy?",
+            "Help me create a support ticket.",
+        ];
+    }
+
+    function renderSuggestions(text) {
+        if (!suggestionRow) {
+            return;
+        }
+        suggestionRow.innerHTML = "";
+        suggestionsFor(text).forEach((prompt) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "suggestion-chip";
+            button.textContent = prompt;
+            button.addEventListener("click", () => sendMessage(prompt));
+            suggestionRow.appendChild(button);
+        });
+    }
+
+    function openChatAndAsk(prompt) {
+        const chatTab = document.getElementById("chat-tab");
+        if (chatTab && window.bootstrap) {
+            window.bootstrap.Tab.getOrCreateInstance(chatTab).show();
+        }
+        sendMessage(prompt);
     }
 
     async function sendMessage(text) {
@@ -127,13 +196,15 @@
 
         try {
             const customerId = Math.max(1, parseInt(customerIdInput.value || "2", 10));
-            const response = await fetch("/api/v1/chat", {
+            const language = languageSelect ? languageSelect.value : "en";
+            const response = await fetch("/api/v1/chat/stream", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     message: trimmed,
                     session_id: state.sessionId,
                     customer_id: customerId,
+                    language,
                 }),
             });
 
@@ -151,15 +222,51 @@
                 return;
             }
 
-            const data = await response.json();
-            appendMessage("assistant", data.response || "No response received.");
+            const row = appendMessage("assistant", "");
+            const bubble = row.querySelector(".message-bubble");
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let sources = [];
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const parts = buffer.split("\n\n");
+                buffer = parts.pop() || "";
+                for (const part of parts) {
+                    const line = part.trim();
+                    if (!line.startsWith("data:")) continue;
+                    const payload = JSON.parse(line.slice(5).trim());
+                    if (payload.chunk) {
+                        bubble.textContent += payload.chunk;
+                        chatMessages.scrollTop = chatMessages.scrollHeight;
+                    }
+                    if (payload.done && Array.isArray(payload.sources)) {
+                        sources = payload.sources;
+                    }
+                }
+            }
+
+            if (sources.length > 0) {
+                const srcWrap = document.createElement("div");
+                srcWrap.className = "mt-2 d-flex flex-wrap gap-1";
+                sources.forEach((src) => {
+                    const badge = document.createElement("span");
+                    badge.className = "badge text-bg-light border text-secondary";
+                    badge.textContent = `Source: ${src}`;
+                    srcWrap.appendChild(badge);
+                });
+                bubble.appendChild(srcWrap);
+            }
+            renderSuggestions(bubble.textContent);
         } catch (_err) {
             removeTypingIndicator();
             appendMessage("assistant", "Could not connect to the backend server.");
         } finally {
             state.isSending = false;
-            sendChatBtn.disabled = false;
-            chatInput.disabled = false;
+            updateComposer();
             chatInput.focus();
         }
     }
@@ -182,7 +289,7 @@
             if (docs.length === 0) {
                 const tr = document.createElement("tr");
                 const td = document.createElement("td");
-                td.colSpan = 3;
+                td.colSpan = 4;
                 td.className = "text-center text-muted py-4";
                 td.textContent = "No documents found in rag/documents.";
                 tr.appendChild(td);
@@ -194,8 +301,14 @@
                 const tr = document.createElement("tr");
 
                 const nameTd = document.createElement("td");
-                nameTd.className = "ps-3 fw-medium";
-                nameTd.textContent = doc.filename;
+                nameTd.className = "ps-3";
+                const nameBtn = document.createElement("button");
+                nameBtn.type = "button";
+                nameBtn.className = "doc-name-btn";
+                nameBtn.textContent = doc.filename;
+                nameBtn.title = `Edit ${doc.filename}`;
+                nameBtn.addEventListener("click", () => editBtn.click());
+                nameTd.appendChild(nameBtn);
 
                 const sizeTd = document.createElement("td");
                 sizeTd.className = "text-muted small";
@@ -203,7 +316,7 @@
                 sizeTd.textContent = `${kb} KB`;
 
                 const statusTd = document.createElement("td");
-                statusTd.className = "pe-3 text-end";
+                statusTd.className = "text-end";
                 const badge = document.createElement("span");
                 if (doc.indexed) {
                     badge.className = "badge text-bg-success";
@@ -214,15 +327,70 @@
                 }
                 statusTd.appendChild(badge);
 
+                const actionTd = document.createElement("td");
+                actionTd.className = "pe-3 text-end text-nowrap";
+                const editBtn = document.createElement("button");
+                editBtn.type = "button";
+                editBtn.className = "btn btn-outline-primary btn-sm me-1";
+                editBtn.innerHTML = '<i class="bi bi-pencil"></i>';
+                editBtn.title = `Edit ${doc.filename}`;
+                editBtn.addEventListener("click", async () => {
+                    try {
+                        const res = await fetch(`/api/v1/documents/${encodeURIComponent(doc.filename)}`);
+                        if (!res.ok) {
+                            const errData = await res.json().catch(() => ({}));
+                            showAlert(syncStatusAlert, "danger", errData.detail || "Could not load document.");
+                            return;
+                        }
+                        const data = await res.json();
+                        document.getElementById("editDocFilename").textContent = data.filename;
+                        document.getElementById("editDocContent").value = data.content || "";
+                        const modalEl = document.getElementById("editDocModal");
+                        const modal = window.bootstrap?.Modal.getOrCreateInstance(modalEl);
+                        if (modal) modal.show();
+                    } catch (_err) {
+                        showAlert(syncStatusAlert, "danger", "Could not load document for editing.");
+                    }
+                });
+                actionTd.appendChild(editBtn);
+
+                const deleteBtn = document.createElement("button");
+                deleteBtn.type = "button";
+                deleteBtn.className = "btn btn-outline-danger btn-sm";
+                deleteBtn.innerHTML = '<i class="bi bi-trash"></i>';
+                deleteBtn.title = `Delete ${doc.filename} from Qdrant`;
+                deleteBtn.addEventListener("click", async () => {
+                    deleteBtn.disabled = true;
+                    try {
+                        const delRes = await fetch(
+                            `/api/v1/documents/${encodeURIComponent(doc.filename)}`,
+                            { method: "DELETE" }
+                        );
+                        if (!delRes.ok) {
+                            const errData = await delRes.json().catch(() => ({}));
+                            showAlert(syncStatusAlert, "danger", errData.detail || "Delete failed.");
+                            return;
+                        }
+                        showAlert(syncStatusAlert, "success", `Deleted ${doc.filename} from Qdrant.`);
+                        await loadDocuments();
+                    } catch (_err) {
+                        showAlert(syncStatusAlert, "danger", "Could not delete document.");
+                    } finally {
+                        deleteBtn.disabled = false;
+                    }
+                });
+                actionTd.appendChild(deleteBtn);
+
                 tr.appendChild(nameTd);
                 tr.appendChild(sizeTd);
                 tr.appendChild(statusTd);
+                tr.appendChild(actionTd);
                 documentsTableBody.appendChild(tr);
             }
         } catch (_err) {
             documentsTableBody.innerHTML = `
                 <tr>
-                    <td colspan="3" class="text-center text-danger py-4">
+                    <td colspan="4" class="text-center text-danger py-4">
                         Could not load documents.
                     </td>
                 </tr>
@@ -234,8 +402,14 @@
         event.preventDefault();
         const text = chatInput.value;
         chatInput.value = "";
+        updateComposer();
         sendMessage(text);
     });
+
+    chatInput.addEventListener("input", updateComposer);
+    if (languageSelect) {
+        languageSelect.addEventListener("change", updateComposer);
+    }
 
     quickPromptBtns.forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -252,6 +426,14 @@
 
     clearChatBtn.addEventListener("click", () => {
         clearChatMessages();
+    });
+
+    customerIdInput.addEventListener("change", () => {
+        clearChatMessages();
+        const ordersPane = document.getElementById("orders-pane");
+        if (ordersPane && ordersPane.classList.contains("active")) {
+            loadOrdersAndTickets();
+        }
     });
 
     uploadForm.addEventListener("submit", async (event) => {
@@ -345,7 +527,185 @@
     refreshDocsBtn.addEventListener("click", loadDocuments);
     kbTab.addEventListener("shown.bs.tab", loadDocuments);
 
+    const editDocForm = document.getElementById("editDocForm");
+    if (editDocForm) {
+        editDocForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const filename = document.getElementById("editDocFilename").textContent.trim();
+            const content = document.getElementById("editDocContent").value;
+            const saveBtn = document.getElementById("saveDocBtn");
+            saveBtn.disabled = true;
+            try {
+                const res = await fetch(`/api/v1/documents/${encodeURIComponent(filename)}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ content }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showAlert(syncStatusAlert, "danger", data.detail || "Update failed.");
+                    return;
+                }
+                const modalEl = document.getElementById("editDocModal");
+                const modal = window.bootstrap?.Modal.getInstance(modalEl);
+                if (modal) modal.hide();
+                showAlert(syncStatusAlert, "success", `Updated and re-embedded ${filename}.`);
+                await loadDocuments();
+            } catch (_err) {
+                showAlert(syncStatusAlert, "danger", "Could not update document.");
+            } finally {
+                saveBtn.disabled = false;
+            }
+        });
+    }
+
     updateSessionBadge();
+    updateComposer();
+    renderSuggestions("");
     checkHealth();
     setInterval(checkHealth, 15000);
+
+    // ---- Escalate to Human ----
+    const escalateBtn = document.getElementById("escalateBtn");
+    if (escalateBtn) {
+        escalateBtn.addEventListener("click", async () => {
+            const customerId = Math.max(1, parseInt(customerIdInput.value || "2", 10));
+            escalateBtn.disabled = true;
+            try {
+                const res = await fetch("/api/v1/chat/escalate", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        session_id: state.sessionId,
+                        customer_id: customerId,
+                        reason: "Customer requested human agent from chat UI",
+                    }),
+                });
+                const data = await res.json().catch(() => ({}));
+                appendMessage(
+                    "assistant",
+                    res.ok
+                        ? data.message || "Escalated to a human agent."
+                        : data.detail || "Could not escalate to a human agent."
+                );
+            } catch (_err) {
+                appendMessage("assistant", "Could not connect to escalate to a human agent.");
+            } finally {
+                escalateBtn.disabled = false;
+            }
+        });
+    }
+
+    // ---- Orders & Tickets Dashboard ----
+    const ordersTab = document.getElementById("orders-tab");
+    const refreshOrdersTicketsBtn = document.getElementById("refreshOrdersTicketsBtn");
+    const ordersTableBody = document.getElementById("ordersTableBody");
+    const ticketsTableBody = document.getElementById("ticketsTableBody");
+
+    async function loadOrdersAndTickets() {
+        const customerId = Math.max(1, parseInt(customerIdInput.value || "2", 10));
+        try {
+            const [ordersRes, ticketsRes] = await Promise.all([
+                fetch(`/api/v1/customer/${customerId}/orders`),
+                fetch(`/api/v1/customer/${customerId}/tickets`),
+            ]);
+            const ordersData = await ordersRes.json().catch(() => ({ orders: [] }));
+            const ticketsData = await ticketsRes.json().catch(() => ({ tickets: [] }));
+
+            const orders = ordersData.orders || [];
+            ordersTableBody.innerHTML = "";
+            if (!orders.length) {
+                ordersTableBody.innerHTML =
+                    '<tr><td colspan="3" class="text-center text-muted py-4">No orders found. Click a row after orders load to ask about it.</td></tr>';
+            } else {
+                orders.forEach((order) => {
+                    const tr = document.createElement("tr");
+                    tr.className = "clickable-row";
+                    tr.title = `Ask about ${order.order_id}`;
+                    const idCell = document.createElement("td");
+                    idCell.className = "ps-3 fw-medium";
+                    idCell.textContent = order.order_id;
+                    const statusCell = document.createElement("td");
+                    const statusBadge = document.createElement("span");
+                    statusBadge.className = "badge text-bg-info";
+                    statusBadge.textContent = order.status || "";
+                    statusCell.appendChild(statusBadge);
+                    const totalCell = document.createElement("td");
+                    totalCell.className = "pe-3 text-end";
+                    totalCell.textContent = order.total_amount == null ? "" : `$${order.total_amount}`;
+                    tr.append(idCell, statusCell, totalCell);
+                    tr.addEventListener("click", () => {
+                        openChatAndAsk(`Where is my order ${order.order_id}?`);
+                    });
+                    ordersTableBody.appendChild(tr);
+                });
+            }
+
+            const tickets = ticketsData.tickets || [];
+            ticketsTableBody.innerHTML = "";
+            if (!tickets.length) {
+                ticketsTableBody.innerHTML =
+                    '<tr><td colspan="3" class="text-center text-muted py-4">No tickets found.</td></tr>';
+            } else {
+                tickets.forEach((ticket) => {
+                    const tr = document.createElement("tr");
+                    tr.className = "clickable-row";
+                    tr.title = `Ask about ticket #${ticket.ticket_id}`;
+                    const idCell = document.createElement("td");
+                    idCell.className = "ps-3 fw-medium";
+                    idCell.textContent = `#${ticket.ticket_id}`;
+                    const summaryCell = document.createElement("td");
+                    summaryCell.textContent = ticket.issue_summary || "";
+                    const statusCell = document.createElement("td");
+                    statusCell.className = "pe-3 text-end";
+                    const badge = document.createElement("span");
+                    badge.className = "badge text-bg-secondary";
+                    badge.textContent = `${ticket.priority || ""} / ${ticket.status || ""}`;
+                    statusCell.appendChild(badge);
+                    tr.append(idCell, summaryCell, statusCell);
+                    tr.addEventListener("click", () => {
+                        openChatAndAsk(
+                            `What is the status of support ticket ${ticket.ticket_id}?`
+                        );
+                    });
+                    ticketsTableBody.appendChild(tr);
+                });
+            }
+        } catch (_err) {
+            ordersTableBody.innerHTML =
+                '<tr><td colspan="3" class="text-center text-danger py-4">Could not load orders.</td></tr>';
+            ticketsTableBody.innerHTML =
+                '<tr><td colspan="3" class="text-center text-danger py-4">Could not load tickets.</td></tr>';
+        }
+    }
+
+    if (ordersTab) ordersTab.addEventListener("shown.bs.tab", loadOrdersAndTickets);
+    if (refreshOrdersTicketsBtn) refreshOrdersTicketsBtn.addEventListener("click", loadOrdersAndTickets);
+
+    // ---- Guardrail Audit Log ----
+    const auditTab = document.getElementById("audit-tab");
+    const refreshAuditBtn = document.getElementById("refreshAuditBtn");
+    const auditTableBody = document.getElementById("auditTableBody");
+
+    async function loadAuditLog() {
+        try {
+            const res = await fetch("/api/v1/guardrails/audit");
+            const data = await res.json().catch(() => ({ events: [] }));
+            const events = data.events || [];
+            auditTableBody.innerHTML = events.length
+                ? events
+                      .map(
+                          (ev) =>
+                              `<tr><td class="ps-3 text-muted">${ev.timestamp}</td><td><span class="badge text-bg-danger">${ev.event_type}</span></td><td>${ev.category}</td><td class="pe-3">${ev.detail}</td></tr>`
+                      )
+                      .join("")
+                : '<tr><td colspan="4" class="text-center text-muted py-4">No guardrail events recorded yet.</td></tr>';
+        } catch (_err) {
+            auditTableBody.innerHTML =
+                '<tr><td colspan="4" class="text-center text-danger py-4">Could not load audit log.</td></tr>';
+        }
+    }
+
+    if (auditTab) auditTab.addEventListener("shown.bs.tab", loadAuditLog);
+    if (refreshAuditBtn) refreshAuditBtn.addEventListener("click", loadAuditLog);
 })();

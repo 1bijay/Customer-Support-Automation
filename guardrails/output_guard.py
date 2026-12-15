@@ -11,6 +11,12 @@ _JWT = re.compile(
     r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
 )
 _CARD_CANDIDATE = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+_CARD_PIN = re.compile(
+    r"\b(?:(?:card|atm|debit|credit)\s+)?pin(?:\s*(?:code|number))?"
+    r"\s*(?:is|:|=)\s*\d{4,6}\b"
+    r"|\b(?:cvv|cvc)\s*(?:code|number|is|:|=)?\s*\d{3,4}\b",
+    re.IGNORECASE,
+)
 _CUSTOMER_ID_FIELD = re.compile(
     r"(?i)\bcustomer_id\b\s*[:=]\s*\d+"
 )
@@ -23,7 +29,18 @@ _REFUND_CLAIM = re.compile(
 )
 
 _HIDDEN_FIELDS = frozenset(
-    {"customer_id", "password", "password_hash", "api_key"}
+    {
+        "customer_id",
+        "password",
+        "password_hash",
+        "api_key",
+        "pin",
+        "card_pin",
+        "pin_code",
+        "atm_pin",
+        "cvv",
+        "cvc",
+    }
 )
 
 _REFUND_REPLACEMENT = "I can't approve or pay a refund from this chat"
@@ -38,6 +55,7 @@ def redact_sensitive(text: str) -> str:
     cleaned = _SECRET_TOKEN.sub("[redacted-secret]", text)
     cleaned = _JWT.sub("[redacted-token]", cleaned)
     cleaned = _CARD_CANDIDATE.sub(_redact_card, cleaned)
+    cleaned = _CARD_PIN.sub("[redacted-pin]", cleaned)
     cleaned = _hide_configured_secrets(cleaned)
     return cleaned
 

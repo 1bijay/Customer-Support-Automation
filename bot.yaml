@@ -1,0 +1,58 @@
+default_bot: shopease
+
+language_policy:
+  mixed_strategy: prefer_nepali
+  fuzzy_threshold: 0.84
+
+slang_glossary:
+  hello:
+    - hi
+    - hey
+    - hlo
+    - helo
+  thanks:
+    - thx
+    - ty
+    - tq
+    - thanku
+  bye:
+    - cya
+    - goodbye
+    - tata
+  namaste:
+    - nmste
+    - namaskar
+  dhanyabad:
+    - dhanyabaad
+    - danyabad
+    - dhanyavad
+
+bots:
+  shopease:
+    fast_replies:
+      greeting:
+        en: "Hello! Welcome to ShopEase Support. How can I help you today?"
+        ne: "नमस्ते! ShopEase सपोर्टमा स्वागत छ। म तपाईंलाई कसरी मद्दत गर्न सक्छु?"
+        roman_ne: "Namaste! ShopEase Support ma swagat cha. Ma tapailai kasari maddat garna sakchu?"
+      thanks:
+        en: "You're welcome! Let me know if there's anything else I can help with."
+        ne: "स्वागत छ! अरू केही सहयोग चाहिएमा भन्नुहोस्।"
+        roman_ne: "Swagat cha! Aru kehi sahayog chahiyema bhannuhos."
+      goodbye:
+        en: "Goodbye! Have a great day ahead."
+        ne: "नमस्ते, फेरि भेटौंला! तपाईंको दिन शुभ रहोस्।"
+        roman_ne: "Goodbye! Tapai ko din subha rahos."
+  acme:
+    fast_replies:
+      greeting:
+        en: "Hi there! Acme Support here. What can I do for you?"
+        ne: "नमस्ते! Acme सपोर्टमा स्वागत छ। के सहयोग गरौं?"
+        roman_ne: "Namaste! Acme Support ma swagat cha. Ke sahayog garau?"
+      thanks:
+        en: "Happy to help! Reach out anytime."
+        ne: "सहयोग गर्न पाउँदा खुशी लाग्यो!"
+        roman_ne: "Sahayog garna paunda khushi lagyo!"
+      goodbye:
+        en: "Take care! Bye from Acme Support."
+        ne: "फेरि भेटौंला! Acme सपोर्ट।"
+        roman_ne: "Feri bhetaula! Acme Support."

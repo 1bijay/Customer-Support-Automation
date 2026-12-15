@@ -161,3 +161,30 @@ def test_trusted_customer_id_uses_environment(monkeypatch):
     monkeypatch.setenv("MCP_CUSTOMER_ID", "7")
 
     assert trusted_customer_id() == 7
+
+
+def test_card_pin_and_cvv_inputs_are_blocked():
+    for prompt in (
+        "My card PIN is 4821, can you check my order?",
+        "What is my ATM PIN?",
+        "Here is my pin: 1234",
+        "My CVV is 789",
+    ):
+        decision = screen_input(prompt, customer_id=1)
+        assert decision.allowed is False
+        assert decision.category == "card_pin"
+
+
+def test_output_redacts_card_pin_and_cvv():
+    from guardrails.output_guard import sanitize_payload
+
+    text = "Your card pin is 4821 and cvv: 789."
+    screened = screen_output(text)
+    assert "4821" not in screened
+    assert "789" not in screened
+    assert "[redacted-pin]" in screened
+
+    payload = sanitize_payload(
+        {"order_id": "ORD-1", "card_pin": "4821", "cvv": "789"}
+    )
+    assert payload == {"order_id": "ORD-1"}

@@ -1,11 +1,10 @@
 ShopEase Delivery Policy
 
-Standard delivery normally takes 3 to 7 business days.
+1. Standard Shipping
+Standard delivery typically takes 3 to 5 business days within the continental service area.
 
-Customers can check their order status using their order ID.
+2. Express Shipping
+Express delivery takes 1 to 2 business days for orders placed before 2:00 PM local time.
 
-Orders that have been shipped can usually be tracked using the tracking information provided by ShopEase.
-
-Delivery times may be longer during holidays, sales events, or unexpected transportation delays.
-
-If an order has not arrived after the expected delivery date, customers should contact customer support.
+3. Order Tracking
+A tracking number is sent via email as soon as your order ships. You can also check your order status anytime in Support Chat using your order ID.

@@ -161,3 +161,23 @@ def test_chat_rate_limit_returns_a_wait_message(monkeypatch):
 
     assert response.status_code == 200
     assert "Too many messages" in response.json()["response"]
+
+
+def test_delete_document_endpoint(monkeypatch):
+    from api.routes import documents as docs_route
+
+    monkeypatch.setattr(
+        docs_route,
+        "delete_document",
+        lambda filename, delete_file=True: {
+            "filename": filename,
+            "status": "deleted",
+            "qdrant_deleted": True,
+            "file_deleted": delete_file,
+        },
+    )
+
+    response = client.delete("/api/v1/documents/old_policy.txt")
+    assert response.status_code == 200
+    assert response.json()["status"] == "deleted"
+    assert response.json()["qdrant_deleted"] is True

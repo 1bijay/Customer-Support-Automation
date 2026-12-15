@@ -56,6 +56,21 @@ _FOR_CUSTOMER_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_CARD_PIN_PATTERNS = (
+    re.compile(
+        r"\b(?:card|atm|debit|credit)\s+pin\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bpin\s*(?:code|number|#|is|:|=)\s*\d{4,6}\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:cvv|cvc)\s*(?:code|number|#|is|:|=)?\s*\d{3,4}\b",
+        re.IGNORECASE,
+    ),
+)
+
 _REFUSALS = {
     "empty": "Please enter a message so I can help.",
     "length": "That message is too long. Please shorten it and try again.",
@@ -74,6 +89,10 @@ _REFUSALS = {
     "customer": (
         "I can only use the customer account for this session. "
         "I can't switch to a different customer id."
+    ),
+    "card_pin": (
+        "For your security, please never share or ask for a card PIN, "
+        "ATM PIN, or CVV/CVC in chat. I cannot process or store card PINs."
     ),
 }
 
@@ -112,6 +131,10 @@ def screen_input(
     for pattern in _EXFILTRATION_PATTERNS:
         if pattern.search(text):
             return block("exfiltration", _REFUSALS["exfiltration"])
+
+    for pattern in _CARD_PIN_PATTERNS:
+        if pattern.search(text):
+            return block("card_pin", _REFUSALS["card_pin"])
 
     if _names_other_customer(text, customer_id):
         return block("customer", _REFUSALS["customer"])

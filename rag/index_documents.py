@@ -103,19 +103,25 @@ def _delete_document_points(source: str) -> None:
     if not client.collection_exists(COLLECTION_NAME):
         return
 
-    client.delete(
-        collection_name=COLLECTION_NAME,
-        points_selector=FilterSelector(
-            filter=Filter(
-                must=[
-                    FieldCondition(
-                        key="source",
-                        match=MatchValue(value=source),
-                    )
-                ]
-            )
-        ),
-    )
+    try:
+        client.delete(
+            collection_name=COLLECTION_NAME,
+            points_selector=FilterSelector(
+                filter=Filter(
+                    must=[
+                        FieldCondition(
+                            key="source",
+                            match=MatchValue(value=source),
+                        )
+                    ]
+                )
+            ),
+        )
+    except IndexError:
+        # Local Qdrant storage can raise IndexError if its internal vector array
+        # is out of sync; recreate the collection cleanly.
+        client.delete_collection(collection_name=COLLECTION_NAME)
+        create_collection()
 
 
 def _collection_is_empty() -> bool:
@@ -381,6 +387,44 @@ def index_documents(
         print("No new or updated documents to index.")
 
     return results
+
+
+def delete_document(
+    filename: str,
+    delete_file: bool = True,
+    documents_dir: Path = DOCUMENTS_DIR,
+    manifest_path: Path = MANIFEST_PATH,
+) -> dict:
+    """Remove a document's embeddings from Qdrant, manifest, and optionally disk."""
+    safe_name = Path(filename).name
+    if not safe_name or safe_name in {".", ".."} or safe_name != filename:
+        raise ValueError("Invalid document filename.")
+
+    target_path = documents_dir / safe_name
+    manifest = _load_manifest(manifest_path)
+    existed_in_manifest = safe_name in manifest
+    existed_on_disk = target_path.exists()
+
+    if not existed_in_manifest and not existed_on_disk:
+        raise FileNotFoundError(f"Document '{safe_name}' not found.")
+
+    _delete_document_points(safe_name)
+
+    if existed_in_manifest:
+        manifest.pop(safe_name, None)
+        _save_manifest(manifest, manifest_path)
+
+    file_deleted = False
+    if delete_file and existed_on_disk:
+        target_path.unlink()
+        file_deleted = True
+
+    return {
+        "filename": safe_name,
+        "status": "deleted",
+        "qdrant_deleted": True,
+        "file_deleted": file_deleted,
+    }
 
 
 if __name__ == "__main__":
